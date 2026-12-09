@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- V1.3.28：修正教師人事系統以 parentOrigin=* 開啟本機 HTML 時，語音授權訊息被來源字串比對錯誤拒收；仍嚴格限制 event.source === window.opener。 -->
+<!-- V1.3.29：Azure PhraseList 最多載入 500 筆，並回報實際載入數量。 -->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>安順國中｜Azure 一鍵語音輸入 V1.3.27</title>
+<title>安順國中｜Azure 一鍵語音輸入 V1.3.29</title>
 <style>
 :root{--navy:#17324d;--blue:#245b86;--line:#dbe3ea;--bg:#f3f6f9;--green:#16734a;--red:#b42318;--muted:#64748b}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:#1f2937;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;line-height:1.55}
@@ -47,6 +47,7 @@ let listeningTimer = null;
 let starting = false;
 let resultPending = false;
 let startAttempt = 0;
+let loadedPhraseCount = 0;
 $('desc').textContent = field === 'both'
   ? '請只說出姓名，例如「黃偉哲」。自然停頓後會自動送回簽到頁，由正式名冊帶入所屬單位。'
   : '本次辨識欄位：' + label + '。說完並自然停頓後，文字會自動送回簽到頁。';
@@ -65,7 +66,7 @@ function showReady() {
   $('retryBtn').hidden = true;
   $('mic').textContent = '🎙️';
   $('stateText').textContent = '已就緒，可以開始說話';
-  status('語音辨識已啟動，現在請只說出姓名。', 'ok');
+  status('語音辨識已啟動；已載入 ' + loadedPhraseCount + ' 筆 Azure 辨識提示詞。', 'ok');
 }
 function clearAuthWaitTimer() { if (authWaitTimer) { clearTimeout(authWaitTimer); authWaitTimer = null; } }
 function armAuthWaitTimer() {
@@ -136,8 +137,10 @@ function startAzureRecognition(init) {
 
     const phrases = Array.isArray(init.phrases) ? init.phrases : [];
     const phraseList = sdk.PhraseListGrammar.fromRecognizer(recognizer);
-    [...new Set(phrases.map(v => String(v || '').trim()).filter(v => v.length >= 2 && v.length <= 80))]
-      .slice(0, 100).forEach(phrase => phraseList.addPhrase(phrase));
+    const validPhrases = [...new Set(phrases.map(v => String(v || '').trim()).filter(v => v.length >= 2 && v.length <= 80))]
+      .slice(0, 500);
+    validPhrases.forEach(phrase => phraseList.addPhrase(phrase));
+    loadedPhraseCount = validPhrases.length;
     phraseList.setWeight(1.1);
 
     recognizer.speechStartDetected = () => {
@@ -190,7 +193,7 @@ function startAzureRecognition(init) {
       started = true;
       showReady();
       if (window.opener && !window.opener.closed && nonce && parentOrigin) {
-        window.opener.postMessage({type:'ANSHUN_VOICE_STARTED', nonce, field}, parentOrigin);
+        window.opener.postMessage({type:'ANSHUN_VOICE_STARTED', nonce, field, phraseCount:loadedPhraseCount}, parentOrigin);
       }
       listeningTimer = setTimeout(() => {
         if (started && !finished && !resultPending) {
