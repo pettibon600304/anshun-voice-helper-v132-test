@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>安順國中｜一句辨識姓名、職稱及單位 V1.3.3</title>
+<title>安順國中｜一句辨識三欄 V1.3.4 慢速口述保護</title>
 <style>
 :root{--navy:#17324d;--blue:#245b86;--line:#dbe3ea;--bg:#f3f6f9;--green:#16734a;--red:#b42318;--muted:#64748b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1f2937;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;line-height:1.55}
@@ -91,8 +91,8 @@ async function startAzureRecognition(init) {
     const speechConfig = sdk.SpeechConfig.fromAuthorizationToken(init.token, init.region);
     speechConfig.speechRecognitionLanguage = 'zh-TW';
     speechConfig.outputFormat = sdk.OutputFormat.Detailed;
-    // 姓名與職稱同一句，中間可能自然停頓；稍微延長結尾靜音，避免過早截斷。
-    speechConfig.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, '1600');
+    // 三欄資訊可能由較慢語速說出，延長句尾靜音容許短暫停頓，不按字數硬切；欄位邊界由主頁職稱詞庫定位。
+    speechConfig.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, '2400');
     // 給工作人員足夠時間開始說話；這只影響完全未開始說話時的等待上限。
     speechConfig.setProperty(sdk.PropertyId.SpeechServiceConnection_InitialSilenceTimeoutMs, '10000');
 
@@ -128,7 +128,7 @@ async function startAzureRecognition(init) {
           // 某些服務回應不含詳細 JSON 時仍使用主要辨識結果。
         }
         const uniqueAlternatives = [...new Set(alternatives.filter(v => v && v !== primary))].slice(0, 9);
-        status('辨識完成，正在拆分姓名、職稱及單位…', 'ok');
+        status('辨識完成，正在依完整姓名與職稱邊界拆分三欄…', 'ok');
         sendToParent(primary, uniqueAlternatives);
       } else {
         let detail = '沒有辨識到清楚的語音，請再試一次。';
@@ -143,7 +143,7 @@ async function startAzureRecognition(init) {
     });
 
     $('stateText').textContent = '正在聆聽，請直接說話';
-    status('請一次說出姓名、職稱及所屬單位，例如「王小明，里幹事，安南區公所」。三段之間稍停一下。');
+    status('請一次說出姓名、職稱及所屬單位，例如「王小明，里幹事，安南區公所」。姓名請一口氣說完整，不要逐字停頓；三段之間可自然稍停，說得慢也沒關係，整句說完再停頓。');
     if (window.opener && !window.opener.closed && nonce && parentOrigin) {
       window.opener.postMessage({type:'ANSHUN_VOICE_LISTENING', nonce, field}, parentOrigin);
     }
