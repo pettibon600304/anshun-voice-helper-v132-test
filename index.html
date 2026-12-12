@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>安順國中｜語音輸入 V1.3.7</title>
+<title>安順國中｜語音輸入 V1.3.8</title>
 <style>
 :root{--navy:#17324d;--blue:#245b86;--line:#dbe3ea;--bg:#f3f6f9;--green:#16734a;--red:#b42318;--muted:#64748b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1f2937;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;line-height:1.55}
@@ -113,8 +113,10 @@ async function startAzureRecognition(init) {
     speechConfig.speechRecognitionLanguage = 'zh-TW';
     speechConfig.outputFormat = sdk.OutputFormat.Detailed;
     // 三欄資訊可能由較慢語速說出，延長句尾靜音容許短暫停頓，不按字數硬切；欄位邊界由主頁職稱詞庫定位。
-    speechConfig.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, '2400');
-    // 給工作人員足夠時間開始說話；這只影響完全未開始說話時的等待上限。
+    // V1.3.8：教師姓名是單一短語，縮短句尾停頓等待；活動簽到維持原設定，避免影響原有三欄辨識。
+    const endSilenceMs = isTeacherBasicEdit ? '1000' : '2400';
+    speechConfig.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, endSilenceMs);
+    // 開始說話前的等待上限仍維持原值；此參數不影響說完姓名後的回傳速度。
     speechConfig.setProperty(sdk.PropertyId.SpeechServiceConnection_InitialSilenceTimeoutMs, '10000');
 
     audioConfig = sdk.AudioConfig.fromDefaultMicrophoneInput();
@@ -209,4 +211,5 @@ $('cancelBtn').addEventListener('click', () => {
 })();
 </script>
 <!-- V1.3.7：修正父頁為 file:// 本機 HTML 時 postMessage targetOrigin="null" 導致回傳失敗；本機來源改用 opener 限定視窗 + nonce 驗證後以 * 傳送，HTTPS 父頁仍使用精確 origin；回傳候選同時提供 candidates／alternatives 相容欄位。 -->
+<!-- V1.3.8：教師姓名辨識句尾靜音等待由 2400ms 縮短為 1000ms；活動簽到及其他語音流程仍維持 2400ms，不變更活動欄位、詞庫、辨識及回傳流程。 -->
 </body></html>
