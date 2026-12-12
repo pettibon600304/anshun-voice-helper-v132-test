@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>安順國中｜語音輸入 V1.3.6</title>
+<title>安順國中｜語音輸入 V1.3.7</title>
 <style>
 :root{--navy:#17324d;--blue:#245b86;--line:#dbe3ea;--bg:#f3f6f9;--green:#16734a;--red:#b42318;--muted:#64748b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1f2937;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;line-height:1.55}
@@ -54,6 +54,13 @@ $('hintText').textContent = isTeacherBasicEdit
   : '本頁使用 Microsoft Azure AI Speech（繁體中文臺灣 zh-TW）。辨識完成後會自動回填到原頁；音訊傳送至 Microsoft Azure 處理。請在安靜環境清楚說話，說完自然停頓。';
 
 function status(text, kind='') { $('status').textContent = text; $('status').className = 'status' + (kind ? ' ' + kind : ''); }
+// V1.3.7：主系統可能由 file:// 本機 HTML 開啟；其 event.origin 會是字串 'null'，不能直接當作 targetOrigin。
+// 以 window.opener 限定接收視窗，並保留 nonce／來源視窗驗證；本機來源時使用 '*' 才能完成 postMessage。
+function postToParent(message) {
+  if (!window.opener || window.opener.closed) throw new Error('原本的人事／簽到視窗已關閉。');
+  const targetOrigin = parentOrigin && parentOrigin !== 'null' ? parentOrigin : '*';
+  window.opener.postMessage(message, targetOrigin);
+}
 function showRetry() { $('retryBtn').hidden = false; $('stateText').textContent = '辨識未完成'; $('mic').textContent = '⚠️'; }
 function disposeRecognizer() {
   try { if (recognizer) recognizer.close(); } catch (e) {}
@@ -65,7 +72,14 @@ function sendToParent(text, alternatives=[]) {
     status('找不到原本的簽到頁，請回到簽到頁重新點擊欄位。', 'err');
     showRetry(); return;
   }
-  window.opener.postMessage({type:'ANSHUN_VOICE_RESULT', nonce, field, text:String(text || '').trim(), alternatives:Array.isArray(alternatives) ? alternatives : []}, parentOrigin);
+  try {
+    const candidates = Array.isArray(alternatives) ? alternatives : [];
+    postToParent({type:'ANSHUN_VOICE_RESULT', nonce, field, text:String(text || '').trim(), candidates, alternatives:candidates});
+  } catch (error) {
+    status('已辨識姓名，但傳回原系統失敗：' + String(error && error.message || error), 'err');
+    showRetry();
+    return;
+  }
   finished = true;
   $('mic').textContent = '✅';
   $('stateText').textContent = isTeacherBasicEdit ? '教師姓名辨識完成' : '辨識完成，已回填簽到頁';
@@ -75,7 +89,7 @@ function sendToParent(text, alternatives=[]) {
 }
 function sendError(message) {
   if (window.opener && !window.opener.closed && nonce && parentOrigin) {
-    window.opener.postMessage({type:'ANSHUN_VOICE_ERROR', nonce, message:String(message || 'Azure 語音辨識失敗。')}, parentOrigin);
+    try { postToParent({type:'ANSHUN_VOICE_ERROR', nonce, message:String(message || 'Azure 語音辨識失敗。')}); } catch (e) {}
   }
   status(String(message || 'Azure 語音辨識失敗。'), 'err');
   showRetry();
@@ -152,7 +166,7 @@ async function startAzureRecognition(init) {
     $('stateText').textContent = '正在聆聽，請直接說話';
     status(isTeacherBasicEdit ? '請只說出教師的完整姓名，不必說職稱或處室。姓名請一口氣說完整，不要逐字停頓；說完自然停頓即可。' : '請一次說出姓名、職稱及所屬單位，例如「王小明，里幹事，安南區公所」。姓名請一口氣說完整，不要逐字停頓；三段之間可自然稍停，說得慢也沒關係，整句說完再停頓。');
     if (window.opener && !window.opener.closed && nonce && parentOrigin) {
-      window.opener.postMessage({type:'ANSHUN_VOICE_LISTENING', nonce, field}, parentOrigin);
+      postToParent({type:'ANSHUN_VOICE_LISTENING', nonce, field});
     }
   } catch (error) {
     sendError('無法啟動 Azure 語音：' + (error && error.message ? error.message : String(error)));
@@ -188,11 +202,11 @@ $('retryBtn').addEventListener('click', () => {
 $('cancelBtn').addEventListener('click', () => {
   disposeRecognizer();
   if (window.opener && !window.opener.closed && nonce && parentOrigin) {
-    window.opener.postMessage({type:'ANSHUN_VOICE_CANCEL', nonce}, parentOrigin);
+    try { postToParent({type:'ANSHUN_VOICE_CANCEL', nonce}); } catch (e) {}
   }
   window.close();
 });
 })();
 </script>
-<!-- V1.3.6：新增 teacher-basic-edit 單欄教師姓名辨識介面；不變更其他活動／來賓語音模式。 -->
+<!-- V1.3.7：修正父頁為 file:// 本機 HTML 時 postMessage targetOrigin="null" 導致回傳失敗；本機來源改用 opener 限定視窗 + nonce 驗證後以 * 傳送，HTTPS 父頁仍使用精確 origin；回傳候選同時提供 candidates／alternatives 相容欄位。 -->
 </body></html>
