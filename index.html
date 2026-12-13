@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>安順國中｜語音輸入 V1.3.8</title>
+<title>安順國中｜語音輸入 V1.3.10</title>
 <style>
 :root{--navy:#17324d;--blue:#245b86;--line:#dbe3ea;--bg:#f3f6f9;--green:#16734a;--red:#b42318;--muted:#64748b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1f2937;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;line-height:1.55}
@@ -16,8 +16,8 @@
 <div class="brand">ANSHUN JUNIOR HIGH SCHOOL</div>
 <h1 class="title">🎤 安順國中語音輸入</h1>
 <p class="desc" id="desc">準備自動辨識繁體中文。</p>
-<div class="state"><div class="mic" id="mic">🎙️</div><div class="stateText" id="stateText">正在建立安全語音連線</div></div>
-<div class="status" id="status" aria-live="polite">請稍候，不需要再按開始或傳回。</div>
+<div class="state"><div class="mic" id="mic">🎙️</div><div class="stateText" id="stateText">語音辨識準備中</div></div>
+<div class="status" id="status" aria-live="polite">語音頁面已開啟，正在準備麥克風；看到「可以開始說話」後再開口。</div>
 <div class="actions"><button id="retryBtn" class="btn primary" hidden>重新辨識</button><button id="cancelBtn" class="btn" type="button">取消／關閉</button></div>
 <div class="hint" id="hintText">本頁使用 Microsoft Azure AI Speech（繁體中文臺灣 zh-TW）。辨識完成後會自動回填到原頁；音訊傳送至 Microsoft Azure 處理。</div>
 </section></main>
@@ -38,6 +38,7 @@ let audioConfig = null;
 let started = false;
 let finished = false;
 let lastInit = null;
+let listeningAnnounced = false;
 const speechSdkScript = $('speechSdkScript');
 const speechSdkReady = window.SpeechSDK ? Promise.resolve(window.SpeechSDK) : new Promise(resolve => {
   if (!speechSdkScript) { resolve(null); return; }
@@ -87,6 +88,18 @@ function sendToParent(text, alternatives=[]) {
   disposeRecognizer();
   setTimeout(() => { try { window.close(); } catch (e) {} }, 900);
 }
+function announceListening() {
+  if (listeningAnnounced || finished) return;
+  listeningAnnounced = true;
+  $('mic').textContent = '🎙️';
+  $('stateText').textContent = '可以開始說話';
+  status(isTeacherBasicEdit
+    ? '麥克風已準備完成。請只說出教師的完整姓名，不必說職稱或處室；說完自然停頓即可。'
+    : '麥克風已準備完成。請依畫面說明開始說話，說完自然停頓即可。', 'ok');
+  if (window.opener && !window.opener.closed && nonce && parentOrigin) {
+    try { postToParent({type:'ANSHUN_VOICE_LISTENING', nonce, field}); } catch (e) {}
+  }
+}
 function sendError(message) {
   if (window.opener && !window.opener.closed && nonce && parentOrigin) {
     try { postToParent({type:'ANSHUN_VOICE_ERROR', nonce, message:String(message || 'Azure 語音辨識失敗。')}); } catch (e) {}
@@ -101,8 +114,9 @@ async function startAzureRecognition(init) {
   started = true;
   $('retryBtn').hidden = true;
   $('mic').textContent = '🎙️';
-  $('stateText').textContent = '正在準備語音引擎';
-  status('安全連線已建立，正在載入辨識引擎…');
+  listeningAnnounced = false;
+  $('stateText').textContent = '語音辨識準備中';
+  status('正在準備辨識引擎與麥克風；請先稍候，準備完成後會提示「可以開始說話」。');
   try {
     // SDK 以 async 載入，讓語音頁先顯示並完成 READY 握手，不必等大型 SDK 載完才開頁。
     const sdk = await speechSdkReady;
@@ -129,12 +143,18 @@ async function startAzureRecognition(init) {
     // 1.35 提高姓名與職稱提示詞權重，但不使用最高權重以免過度偏向提示詞。
     phraseList.setWeight(1.35);
 
+    // 不顯示「正在連線簽到頁」中間狀態；在語音工作階段確實啟動後才提示可以開口。
+    recognizer.sessionStarted = () => announceListening();
     recognizer.speechStartDetected = () => {
+      announceListening();
       $('stateText').textContent = isTeacherBasicEdit ? '正在辨識教師姓名…' : '正在辨識語音…';
       status(isTeacherBasicEdit ? '已聽到語音，請說完整姓名後自然停頓。' : '已聽到語音，請說完後自然停頓。');
     };
     recognizer.recognizing = (_, e) => {
-      if (e && e.result && e.result.text) status('即時辨識：' + e.result.text);
+      if (e && e.result && e.result.text) {
+        announceListening();
+        status('即時辨識：' + e.result.text);
+      }
     };
     recognizer.recognizeOnceAsync(result => {
       const primary = result && result.text ? result.text.trim() : '';
@@ -165,11 +185,6 @@ async function startAzureRecognition(init) {
       sendError('Azure 語音辨識失敗：' + String(error || '未知錯誤'));
     });
 
-    $('stateText').textContent = '正在聆聽，請直接說話';
-    status(isTeacherBasicEdit ? '請只說出教師的完整姓名，不必說職稱或處室。姓名請一口氣說完整，不要逐字停頓；說完自然停頓即可。' : '請一次說出姓名、職稱及所屬單位，例如「王小明，里幹事，安南區公所」。姓名請一口氣說完整，不要逐字停頓；三段之間可自然稍停，說得慢也沒關係，整句說完再停頓。');
-    if (window.opener && !window.opener.closed && nonce && parentOrigin) {
-      postToParent({type:'ANSHUN_VOICE_LISTENING', nonce, field});
-    }
   } catch (error) {
     sendError('無法啟動 Azure 語音：' + (error && error.message ? error.message : String(error)));
   }
@@ -192,7 +207,7 @@ window.addEventListener('message', event => {
 });
 
 if (window.opener && !window.opener.closed) {
-  $('stateText').textContent = '正在連線簽到頁';
+  $('stateText').textContent = '語音辨識準備中';
   window.opener.postMessage({type:'ANSHUN_VOICE_READY', field}, '*');
 } else {
   status(isTeacherBasicEdit ? '請先回到教師人事系統，再按「語音選擇教師」啟動辨識。' : '請先開啟安順國中簽到頁，再點姓名或職稱空白欄位啟動語音。', 'err');
@@ -210,6 +225,7 @@ $('cancelBtn').addEventListener('click', () => {
 });
 })();
 </script>
+<!-- V1.3.10：移除「正在連線簽到頁」中間狀態；語音 SDK 工作階段真正啟動後才顯示「可以開始說話」並通知父頁，避免尚未就緒就開始說話而漏掉開頭。 -->
 <!-- V1.3.7：修正父頁為 file:// 本機 HTML 時 postMessage targetOrigin="null" 導致回傳失敗；本機來源改用 opener 限定視窗 + nonce 驗證後以 * 傳送，HTTPS 父頁仍使用精確 origin；回傳候選同時提供 candidates／alternatives 相容欄位。 -->
 <!-- V1.3.8：教師姓名辨識句尾靜音等待由 2400ms 縮短為 1000ms；活動簽到及其他語音流程仍維持 2400ms，不變更活動欄位、詞庫、辨識及回傳流程。 -->
 </body></html>
